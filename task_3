@@ -1,0 +1,200 @@
+Задача 1. Пуш для пользователей
+Задача 1.1. Самая продающаяся модель Tesla
+sql
+SELECT i.name,
+       SUM(oi.quantity) AS total_sold
+FROM order_items AS oi
+JOIN items AS i ON oi.item_id = i.id
+GROUP BY i.name
+ORDER BY total_sold DESC
+LIMIT 1;
+
+Ответ: Tesla Model 3, продано 6 машин.
+
+Задача 1.2. Дата с наибольшим количеством продаж
+sql
+SELECT o.start_date,
+       SUM(oi.quantity) AS cars_sold
+FROM orders AS o
+JOIN order_items AS oi ON oi.order_id = o.id
+GROUP BY o.start_date
+ORDER BY cars_sold DESC
+LIMIT 1;
+
+Ответ: 2020-03-01, продано 6 машин.
+
+Задача 1.3. Пользователь, у которого больше всего машин
+sql
+SELECT u.first_name,
+       u.last_name,
+       SUM(oi.quantity) AS cars
+FROM users AS u
+JOIN orders AS o ON o.user_id = u.id
+JOIN order_items AS oi ON oi.order_id = o.id
+GROUP BY u.id, u.first_name, u.last_name
+ORDER BY cars DESC
+LIMIT 1;
+
+Ответ: John (John Smith, 4 машины).
+
+Задача 1.4. Город, в котором продано больше всего машин
+sql
+SELECT u.city,
+       SUM(oi.quantity) AS cars
+FROM users AS u
+JOIN orders AS o ON o.user_id = u.id
+JOIN order_items AS oi ON oi.order_id = o.id
+GROUP BY u.city
+ORDER BY cars DESC
+LIMIT 1;
+
+Ответ: Los Angeles (6 машин).
+
+Задача 1.5. Город с самой высокой средней ценой купленных товаров
+sql
+SELECT u.city,
+       ROUND(AVG(i.price), 2) AS avg_price
+FROM users AS u
+JOIN orders AS o ON o.user_id = u.id
+JOIN order_items AS oi ON oi.order_id = o.id
+JOIN items AS i ON i.id = oi.item_id
+GROUP BY u.city
+ORDER BY avg_price DESC;
+
+Ответ: 74990. Это значение делят два города, New York и Boston: в обоих покупали только Tesla Model S. Результат не меняется, если считать среднюю цену с учётом количества машин.
+
+Задача 2. Операции с текстом
+Задача 2.1. Строка «ИМЯ_ВЛАДЕЛЬЦА from НАЗВАНИЕ_ГОРОДА» для владельца с наибольшим числом машин
+sql
+SELECT u.first_name || ' from ' || u.city AS owner_city
+FROM users AS u
+JOIN orders AS o ON o.user_id = u.id
+JOIN order_items AS oi ON oi.order_id = o.id
+GROUP BY u.id, u.first_name, u.city
+ORDER BY SUM(oi.quantity) DESC
+LIMIT 1;
+
+Ответ: John from Los Angeles.
+
+Задача 2.2. Количество символов в email пользователя с id = 9
+sql
+SELECT email,
+       LENGTH(email) AS email_length
+FROM users
+WHERE id = 9;
+
+Ответ: 19 (william@example.com).
+
+Задача 2.3. Замена example на Tesla в email
+sql
+UPDATE users
+SET email = REPLACE(email, 'example', 'Tesla')
+WHERE email LIKE '%example%';
+
+SELECT id, email
+FROM users
+ORDER BY id;
+
+После обновления изменены 10 строк, например john@example.com стал john@Tesla.com.
+
+Задача 3. Представления и табличные выражения
+Задача 3.1. Представление с пользователями из Лос-Анджелеса
+sql
+CREATE VIEW los_angeles_users AS
+SELECT *
+FROM users
+WHERE city = 'Los Angeles';
+
+SELECT *
+FROM los_angeles_users;
+
+Результат: John Smith, Eden Reed, Lucy Allen.
+
+Задача 3.2. Табличное выражение (CTE) с теми же условиями
+sql
+WITH los_angeles_users_cte AS (
+    SELECT *
+    FROM users
+    WHERE city = 'Los Angeles'
+)
+SELECT *
+FROM los_angeles_users_cte;
+
+Результат тот же: John Smith, Eden Reed, Lucy Allen.
+
+Задача 4. Ускорение и оптимизация запросов
+Задача 4.1. Индексы для полей order_id и item_id таблицы order_items
+sql
+CREATE INDEX idx_order_items_order_id ON order_items (order_id);
+CREATE INDEX idx_order_items_item_id ON order_items (item_id);
+Задача 4.2. План запроса
+sql
+EXPLAIN ANALYZE
+SELECT *
+FROM order_items
+WHERE order_id = 6;
+
+План:
+
+Seq Scan on order_items  (cost=0.00..1.16 rows=2 width=16) (actual time=0.007..0.008 rows=2 loops=1)
+  Filter: (order_id = 6)
+  Rows Removed by Filter: 11
+Planning Time: 0.138 ms
+Execution Time: 0.022 ms
+
+Что написано в плане:
+
+Seq Scan — PostgreSQL последовательно читает всю таблицу, а не идёт по индексу.
+Filter: (order_id = 6) — условие проверяется для каждой строки; Rows Removed by Filter: 11 — 11 из 13 строк отброшены, вернулись 2.
+cost=0.00..1.16 — оценка стоимости в условных единицах, rows=2 — ожидаемое число строк; оценка совпала с фактом (actual ... rows=2).
+Индекс не использован, потому что таблица очень маленькая (13 строк, одна страница на диске): прочитать её целиком дешевле, чем обращаться к индексу. На большой таблице планировщик выбрал бы индекс.
+
+Чтобы убедиться, что индекс рабочий, можно временно запретить последовательное сканирование:
+
+sql
+SET enable_seqscan = off;
+
+EXPLAIN
+SELECT *
+FROM order_items
+WHERE order_id = 6;
+
+RESET enable_seqscan;
+
+План:
+
+Index Scan using idx_order_items_order_id on order_items  (cost=0.14..8.17 rows=2 width=16)
+  Index Cond: (order_id = 6)
+
+Теперь строки ищутся по индексу idx_order_items_order_id (Index Cond), но оценка стоимости выше (8.17 против 1.16) — поэтому на маленькой таблице планировщик по умолчанию и выбирает Seq Scan.
+
+Задача 5. Оконные функции
+Задача 5.1. Сортировка автомобилей по цене с помощью rank()
+sql
+SELECT name,
+       price,
+       RANK() OVER (ORDER BY price DESC) AS price_rank
+FROM items
+ORDER BY price_rank;
+
+Результат: Model X (1), Model S (2), Model Y (3), Model 3 (4).
+
+Задача 5.2. Продажи по дням и накопленный итог
+sql
+SELECT o.start_date AS order_date,
+       SUM(oi.quantity) AS cars_sold_per_day,
+       SUM(SUM(oi.quantity)) OVER (ORDER BY o.start_date) AS cars_sold_cumulative
+FROM orders AS o
+JOIN order_items AS oi ON oi.order_id = o.id
+GROUP BY o.start_date
+ORDER BY o.start_date;
+
+Результат:
+
+order_date	cars_sold_per_day	cars_sold_cumulative
+2020-01-01	3	3
+2020-02-01	3	6
+2020-03-01	6	12
+2020-04-01	1	13
+2020-05-01	1	14
+2020-06-01	1	15
